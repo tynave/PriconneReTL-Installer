@@ -189,7 +189,16 @@ namespace InstallerFunctions
                     string response = client.DownloadString(releaseUrl);
                     dynamic releaseJson = JsonConvert.DeserializeObject(response);
                     string version = releaseJson.tag_name;
-                    assetLink = releaseJson.assets[0].browser_download_url;
+                    //assetLink = releaseJson.assets[0].browser_download_url;
+                    assetLink = ((JArray)releaseJson.assets)
+                        .FirstOrDefault(x =>
+                            ((string)x["name"]).EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+                            !((string)x["name"]).EndsWith("_compressed.zip", StringComparison.OrdinalIgnoreCase))
+                            ?["browser_download_url"]?.ToString();
+                    //Log?.Invoke($"Release asset link: {assetLink}", "info", true);
+                    if (assetLink == null)
+                        throw new Exception("Uncompressed ZIP asset not found in GitHub release.");
+
                     return (latestVersion = version, latestVersionValid = true, assetLink);
                 }
             }
@@ -340,7 +349,7 @@ namespace InstallerFunctions
             }
         }
 
-        public async Task DownloadPatchFiles(string assetLink, string fileToSave = null)
+        /*public async Task DownloadPatchFiles(string assetLink, string fileToSave = null)
         {
             string gitHubToken = Helper.DecryptString(Settings.Default.GithubAPIKey);
             (bool tokenvalid, _) = Helper.ValidateGitHubToken(gitHubToken);
@@ -385,6 +394,83 @@ namespace InstallerFunctions
                 Log?.Invoke("Download completed.", "info", true);
                 downloadSuccess = true;
 
+            }
+            catch (Exception ex)
+            {
+                ErrorLog?.Invoke("Error downloading files: " + ex.Message);
+                ProgressPictureChange?.Invoke(null);
+                downloadSuccess = false;
+            }
+        }*/
+        public async Task DownloadPatchFiles(string assetLink, string fileToSave = null)
+        {
+            string gitHubToken = Helper.DecryptString(Settings.Default.GithubAPIKey);
+            (bool tokenvalid, _) = Helper.ValidateGitHubToken(gitHubToken);
+
+            try
+            {
+                Log?.Invoke("Downloading compressed files...", "info", true);
+                ProgressPictureChange?.Invoke(Resources.pecorun);
+
+                using (HttpClient client = new HttpClient())
+                {
+                    client.Timeout = TimeSpan.FromMinutes(20); // full process timout
+
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("PriconneReTLInstaller");
+                    if (tokenvalid)
+                        client.DefaultRequestHeaders.Authorization =
+                            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", gitHubToken);
+
+                    using (var response = await client.GetAsync(assetLink, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
+                    {
+                        response.EnsureSuccessStatusCode();
+
+                        long? totalBytesResponse = response.Content.Headers.ContentLength;
+                        long totalBytes = totalBytesResponse ?? -1;
+
+                        string filePath = fileToSave ?? tempFile;
+
+                        using (var contentStream = await response.Content.ReadAsStreamAsync())
+                        using (var fileStream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None))
+                        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30))) // stall timeout
+                        {
+                            var buffer = new byte[8192];
+                            long downloadedBytes = 0;
+                            int bytesRead;
+
+                            while (true)
+                            {
+                                //await Task.Delay(TimeSpan.FromSeconds(40));
+
+                                bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length, cts.Token);
+
+                                if (bytesRead == 0)
+                                    break;
+
+                                cts.CancelAfter(TimeSpan.FromSeconds(30));
+
+                                await fileStream.WriteAsync(buffer, 0, bytesRead);
+
+                                downloadedBytes += bytesRead;
+                                DownloadProgress?.Invoke(downloadedBytes, totalBytes);
+                            }
+
+                            if (totalBytes > 0 && downloadedBytes != totalBytes)
+                            {
+                                throw new Exception("Incomplete download detected.");
+                            }
+                        }
+                    }
+                }
+
+                Log?.Invoke("Download completed.", "info", true);
+                downloadSuccess = true;
+            }
+            catch (TaskCanceledException)
+            {
+                ErrorLog?.Invoke("Download failed: connection timeout or interrupted.");
+                ProgressPictureChange?.Invoke(null);
+                downloadSuccess = false;
             }
             catch (Exception ex)
             {
@@ -706,10 +792,10 @@ namespace InstallerFunctions
 
                 if (processName != null) 
                 {
-                    if (!processSuccess) ErrorLog?.Invoke($"{processName} failed"); 
+                    if (!processSuccess) Log?.Invoke($"{processName} failed!","error", false); 
                     else Log?.Invoke($"{processName} complete!", "success", true);
                 }
-                ProcessFinish?.Invoke();
+                ProcessError?.Invoke();
 
                 if (launch && !cancelledByUser)
                 {

@@ -72,6 +72,7 @@ namespace PriconneReTLInstaller
             installer.DownloadProgress += OnDownloadProgress;
             installer.ProcessStart += OnProcessStart;
             installer.ProcessFinish += OnProcessFinish;
+            installer.ProcessError += OnProcessError;
 
             SubscribeToCheckBoxes(this.Controls);
 
@@ -448,6 +449,24 @@ namespace PriconneReTLInstaller
             uninstallCheckBox.Checked = false;
             UpdateUI();
         }
+
+        private void OnProcessError()
+        {
+            toolStripProgressBar1.Value = 0;
+            toolStripStatusLabel3.Text = "";
+            EnableCheckboxes(operationCheckboxes);
+            EnableCheckboxes(optionCheckboxes);
+            startButton.Enabled = false;
+            auButton.Enabled = true;
+            settingsButton.Enabled = true;
+            helpMenuStrip.Items["checkForInstallerUpdatesToolStripMenuItem"].Enabled = true;
+            helpMenuStrip.Items["githubAPIRateLimitInfoToolStripMenuItem"].Enabled = true;
+            startButton.BackgroundImage = Resources.start_disabled;
+            reinstallCheckBox.Checked = false;
+            uninstallCheckBox.Checked = false;
+            UpdateUI();
+        }
+
         private void startButton_Click_1(object sender, EventArgs e)
         {
 
