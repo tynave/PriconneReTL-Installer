@@ -72,7 +72,7 @@
   </PropertyGroup>
   <PropertyGroup />
   <PropertyGroup>
-    <ApplicationIcon>Resources\jewel.ico</ApplicationIcon>
+    <ApplicationIcon>jewel.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup>
     <SignAssembly>true</SignAssembly>
@@ -505,6 +505,7 @@
     </COMReference>
   </ItemGroup>
   <ItemGroup>
+    <Content Include="jewel.ico" />
     <Content Include="Resources\wiki\validtoken.png" />
     <None Include="Resources\cancel.png" />
     <None Include="Resources\cancel_lit.png" />
