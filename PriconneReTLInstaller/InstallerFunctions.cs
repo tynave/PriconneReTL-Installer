@@ -394,7 +394,7 @@ namespace InstallerFunctions
                     assetLink = compressedAssetLink ?? normalAssetLink;
                 }
 
-                Log?.Invoke("Downloading compressed files...", "info", true);
+                Log?.Invoke("Downloading patch files...", "info", true);
                 ProgressPictureChange?.Invoke(Resources.pecorun);
 
                 using (HttpClient client = new HttpClient())
