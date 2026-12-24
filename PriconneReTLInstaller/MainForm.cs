@@ -23,6 +23,8 @@ namespace PriconneReTLInstaller
     {
         private string patchgithubAPI = Settings.Default.patchGithubApi;
         private string assetLink;
+        private string normalAssetLink;
+        private string compressedAssetLink;
         private string priconnePath;
         private bool priconnePathValid;
         private string gameVersion;
@@ -37,6 +39,9 @@ namespace PriconneReTLInstaller
         private string modLoaderTooltip;
         private string commitSha;
         private int versioncompare;
+        private bool isProcessing;
+        private bool isComplete;
+        private bool isStartButtonHovered;
         private CheckBox[] exclusiveCheckboxes;
         private CheckBox[] operationCheckboxes;
         private CheckBox[] optionCheckboxes;
@@ -78,7 +83,6 @@ namespace PriconneReTLInstaller
 
             var buttonImageMappings = new List<(Button button, Image normal, Image hover, EventHandler extraMouseEnterEvent, EventHandler extraMouseLeaveEvent)>
             {
-                (startButton, Resources.start_idle, Resources.start_hover_lit, StartButtonExtraLogic, null),
                 (exitButton, Resources.door_closed, Resources.door_open, MenuButtonEnterExtraLogic, MenuButtonLeaveExtraLogic),
                 (minimizeButton, Resources.arrow_blue, Resources.arrow_yellow, MenuButtonEnterExtraLogic, MenuButtonLeaveExtraLogic),
                 (settingsButton, Resources.scroll_closed_res2, Resources.scroll_open, MenuButtonEnterExtraLogic, MenuButtonLeaveExtraLogic),
@@ -87,6 +91,9 @@ namespace PriconneReTLInstaller
             };
 
             RegisterButtonImagesBulk(buttonImageMappings);
+
+            startButton.MouseEnter += StartButtonMouseEnter;
+            startButton.MouseLeave += StartButtonMouseLeave;
 
             RegisterMouseDrag(new List<Control> { pictureBox1, operationsPanel, optionsPanel, gameInfoPanel, patchInfoPanel });
 
@@ -101,12 +108,30 @@ namespace PriconneReTLInstaller
 
         // Functions
 
-        private void StartButtonExtraLogic(object sender, EventArgs e)
+        private void UpdateStartButtonImage()
         {
-            if (sender is Button button && !button.Enabled)
-            {
-                button.BackgroundImage = Resources.start_idle; // Ensure it does not change when disabled
-            }
+            if (isProcessing)
+                startButton.BackgroundImage = Resources.start_working;
+            else if (isComplete)
+                startButton.BackgroundImage = Resources.start_complete;
+            else if (!startButton.Enabled)
+                startButton.BackgroundImage = Resources.start_disabled;
+            else if (isStartButtonHovered)
+                startButton.BackgroundImage = Resources.start_hover_lit;
+            else
+                startButton.BackgroundImage = Resources.start_idle;
+        }
+
+        private void StartButtonMouseEnter(object sender, EventArgs e)
+        {
+            isStartButtonHovered = true;
+            UpdateStartButtonImage();
+        }
+
+        private void StartButtonMouseLeave(object sender, EventArgs e)
+        {
+            isStartButtonHovered = false;
+            UpdateStartButtonImage();
         }
 
         private void MenuButtonEnterExtraLogic(object sender, EventArgs e)
@@ -144,7 +169,6 @@ namespace PriconneReTLInstaller
             {
                 if (control is CheckBox checkbox)
                 {
-                    // Console.WriteLine(checkbox.Name);
                     checkbox.CheckedChanged += OnCheckedChange;
                     checkbox.EnabledChanged += OnEnabledChange;
                 }
@@ -196,7 +220,7 @@ namespace PriconneReTLInstaller
             operationsPanel.Height = launchCheckBox.Checked ? 184 : 154;
             showLogCheckBox.Checked = Settings.Default.showLogChecked;
 
-            (latestVersion, latestVersionValid, assetLink) = installer.GetLatestPatchRelease(patchgithubAPI);
+            (latestVersion, latestVersionValid, normalAssetLink, compressedAssetLink) = installer.GetLatestPatchRelease(patchgithubAPI);
             latestVersionLinkLabel.Text = latestVersionValid ? latestVersion : "ERROR!";
 
             (latestModLoaderVersion, commitSha) = installer.GetLatestModloaderRelease();
@@ -368,6 +392,13 @@ namespace PriconneReTLInstaller
                     Settings.Default.showLogChecked = checkBox.Checked;
                 }
             }
+
+            if (!isProcessing && isComplete)
+            {
+                isComplete = false;
+                UpdateStartButtonImage();
+            }
+
             UpdateModeDescription();
         }
 
@@ -421,6 +452,9 @@ namespace PriconneReTLInstaller
 
         private void OnProcessStart()
         {
+            isProcessing = true;
+            isComplete = false;
+            UpdateStartButtonImage();
             toolStripProgressBar1.Value = 0;
             toolStripStatusLabel3.Text = "";
             outputTextBox.Clear();
@@ -437,6 +471,8 @@ namespace PriconneReTLInstaller
 
         private void OnProcessFinish()
         {
+            isProcessing = false;
+            isComplete = true;
             EnableCheckboxes(operationCheckboxes);
             EnableCheckboxes(optionCheckboxes);
             startButton.Enabled = false;
@@ -448,10 +484,13 @@ namespace PriconneReTLInstaller
             reinstallCheckBox.Checked = false;
             uninstallCheckBox.Checked = false;
             UpdateUI();
+            UpdateStartButtonImage();
         }
 
         private void OnProcessError()
         {
+            isProcessing = false;
+            isComplete = false;
             toolStripProgressBar1.Value = 0;
             toolStripStatusLabel3.Text = "";
             EnableCheckboxes(operationCheckboxes);
@@ -465,13 +504,14 @@ namespace PriconneReTLInstaller
             reinstallCheckBox.Checked = false;
             uninstallCheckBox.Checked = false;
             UpdateUI();
+            UpdateStartButtonImage();
         }
 
         private void startButton_Click_1(object sender, EventArgs e)
         {
 
             if(!Helper.IsGameRunning(priconnePath)) 
-                installer.ProcessOperation(assetLink, installCheckBox.Checked, uninstallCheckBox.Checked, reinstallCheckBox.Checked, launchCheckBox.Checked, removeConfigCheckBox.Checked, configListBox, removeIgnoredCheckBox.Checked);
+                installer.ProcessOperation(normalAssetLink, compressedAssetLink, installCheckBox.Checked, uninstallCheckBox.Checked, reinstallCheckBox.Checked, launchCheckBox.Checked, removeConfigCheckBox.Checked, configListBox, removeIgnoredCheckBox.Checked);
         }
         private void MainForm_Load(object sender, EventArgs e)
         {
@@ -529,7 +569,7 @@ namespace PriconneReTLInstaller
 
         private void startButton_EnabledChanged(object sender, EventArgs e)
         {
-            startButton.BackgroundImage = startButton.Enabled ? Resources.start_idle : Resources.start_disabled;
+            UpdateStartButtonImage();
         }
 
         private void launchCheckBox_CheckedChanged(object sender, EventArgs e)

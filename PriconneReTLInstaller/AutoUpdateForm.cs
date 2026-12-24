@@ -35,6 +35,8 @@ namespace PriconneReTLInstaller
         private bool modLoaderOutdated;
         private string modLoaderTooltip;
         private string assetLink;
+        private string normalAssetLink;
+        private string compressedAssetLink;
         public AutoUpdateForm()
         {
             InitializeComponent();
@@ -67,7 +69,7 @@ namespace PriconneReTLInstaller
             gamePathLinkLabel.Text = "Game Path: " + priconnePath;
             gameVersionLabel.Text = "Game Version: " + gameVersion;
 
-            (latestVersion, latestVersionValid, assetLink) = installer.GetLatestPatchRelease(Settings.Default.patchGithubApi);
+            (latestVersion, latestVersionValid, normalAssetLink, compressedAssetLink) = installer.GetLatestPatchRelease(Settings.Default.patchGithubApi);
             latestVersionLinkLabel.Text = latestVersionValid ? latestVersion : "ERROR!";
 
             (latestModLoaderVersion, _) = installer.GetLatestModloaderRelease();

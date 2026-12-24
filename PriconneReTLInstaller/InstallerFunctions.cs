@@ -36,6 +36,8 @@ namespace InstallerFunctions
         private string patchgithubAPI = Settings.Default.patchGithubApi;
 
         private string assetLink;
+        private string normalAssetLink;
+        private string compressedAssetLink;
         private string priconnePath;
         private bool priconnePathValid;
         private string gameVersion;
@@ -174,7 +176,7 @@ namespace InstallerFunctions
             }
         }
 
-        public (string latestVersion, bool latestVersionValid, string assetLink) GetLatestPatchRelease(string githubAPI)
+        public (string latestVersion, bool latestVersionValid, string normalAssetLink, string compressedAssetLink) GetLatestPatchRelease(string githubAPI)
         {
             
             try
@@ -189,17 +191,26 @@ namespace InstallerFunctions
                     string response = client.DownloadString(releaseUrl);
                     dynamic releaseJson = JsonConvert.DeserializeObject(response);
                     string version = releaseJson.tag_name;
-                    //assetLink = releaseJson.assets[0].browser_download_url;
-                    assetLink = ((JArray)releaseJson.assets)
-                        .FirstOrDefault(x =>
-                            ((string)x["name"]).EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
-                            !((string)x["name"]).EndsWith("_compressed.zip", StringComparison.OrdinalIgnoreCase))
-                            ?["browser_download_url"]?.ToString();
-                    //Log?.Invoke($"Release asset link: {assetLink}", "info", true);
-                    if (assetLink == null)
-                        throw new Exception("Uncompressed ZIP asset not found in GitHub release.");
 
-                    return (latestVersion = version, latestVersionValid = true, assetLink);
+                    var assets = (JArray)releaseJson.assets;
+
+                    var compressedAsset = assets.FirstOrDefault(x =>
+                        ((string)x["name"]).IndexOf("compressed", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        ((string)x["name"]).EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+
+                    var normalAsset = assets.FirstOrDefault(x =>
+                        ((string)x["name"]).IndexOf("compressed", StringComparison.OrdinalIgnoreCase) < 0 &&
+                        ((string)x["name"]).EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+
+                    compressedAssetLink = compressedAsset?["browser_download_url"]?.ToString();
+                    normalAssetLink = normalAsset?["browser_download_url"]?.ToString();
+
+                    if (normalAssetLink == null && compressedAssetLink == null)
+                    {
+                        throw new Exception("No suitable ZIP asset found in GitHub release.");
+                    }
+
+                    return (latestVersion = version, latestVersionValid = true, normalAssetLink, compressedAssetLink);
                 }
             }
             catch (WebException webEx)
@@ -226,12 +237,12 @@ namespace InstallerFunctions
                 {
                     ErrorLog?.Invoke("Error getting latest patch release: " + webEx.Message);
                 }
-                return (latestVersion = null, latestVersionValid = false, null);
+                return (latestVersion = null, latestVersionValid = false, null, null);
             }
             catch (Exception ex)
             {
                 ErrorLog?.Invoke("Error getting latest patch release: " + ex.Message);
-                return (latestVersion = null, latestVersionValid = false, null);
+                return (latestVersion = null, latestVersionValid = false, null, null);
             }
         }
 
@@ -348,67 +359,41 @@ namespace InstallerFunctions
                 return (null, null, null, false);
             }
         }
-
-        /*public async Task DownloadPatchFiles(string assetLink, string fileToSave = null)
+        public async Task DownloadPatchFiles(string normalAssetLink, string compressedAssetLink, string fileToSave = null)
         {
             string gitHubToken = Helper.DecryptString(Settings.Default.GithubAPIKey);
             (bool tokenvalid, _) = Helper.ValidateGitHubToken(gitHubToken);
+            string assetLink;
+
             try
             {
-                Log?.Invoke("Downloading compressed files...", "info", true);
-                ProgressPictureChange?.Invoke(Resources.pecorun);
+                Log?.Invoke($"Normal texture asset archive: {normalAssetLink}", "info", false);
+                Log?.Invoke($"Compressed texture asset archive: {compressedAssetLink}", "info", false);
 
-                using (HttpClient client = new HttpClient())
+                if (normalAssetLink != null && compressedAssetLink != null)
                 {
-                    client.DefaultRequestHeaders.UserAgent.ParseAdd("PriconneReTLInstaller");
-                    if (tokenvalid) client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", gitHubToken);
+                    DialogResult result = MessageBox.Show(
+                        "Found assets with both normal and compressed textures.\n\n" +
+                        "Would you like to download the normal or compressed version?\n\n" +
+                        "Yes = Normal\n" +
+                        "No = Compressed\n" +
+                        "Cancel = Abort installation",
+                        "Select download version",
+                        MessageBoxButtons.YesNoCancel,
+                        MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
 
-                    using (var response = await client.GetAsync(assetLink, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
-                    {
-                        response.EnsureSuccessStatusCode();
+                    if (result == DialogResult.Cancel || result == DialogResult.None)
+                        throw new Exception("User aborted.");
 
-                        long? totalBytesResponse = response.Content.Headers.ContentLength;
-                        long totalBytes = totalBytesResponse ?? -1;
-
-                        string fileName = Path.GetFileName(new Uri(assetLink).AbsolutePath);
-                        string filePath = Path.Combine(Directory.GetCurrentDirectory(), fileName);
-
-                        using (var contentStream = await response.Content.ReadAsStreamAsync())
-                        using (var fileStream = new FileStream(fileToSave == null ? tempFile : fileToSave, FileMode.Create, FileAccess.Write))
-                        {
-                            var buffer = new byte[4096];
-                            long downloadedBytes = 0;
-                            int bytesRead;
-
-                            while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
-                            {
-                                await fileStream.WriteAsync(buffer, 0, bytesRead);
-
-                                downloadedBytes += bytesRead;
-                                DownloadProgress?.Invoke(downloadedBytes, totalBytes);
-                            }
-                        }
-                    }
+                    assetLink = result == DialogResult.Yes
+                        ? normalAssetLink
+                        : compressedAssetLink;
+                }
+                else
+                {
+                    assetLink = compressedAssetLink ?? normalAssetLink;
                 }
 
-                Log?.Invoke("Download completed.", "info", true);
-                downloadSuccess = true;
-
-            }
-            catch (Exception ex)
-            {
-                ErrorLog?.Invoke("Error downloading files: " + ex.Message);
-                ProgressPictureChange?.Invoke(null);
-                downloadSuccess = false;
-            }
-        }*/
-        public async Task DownloadPatchFiles(string assetLink, string fileToSave = null)
-        {
-            string gitHubToken = Helper.DecryptString(Settings.Default.GithubAPIKey);
-            (bool tokenvalid, _) = Helper.ValidateGitHubToken(gitHubToken);
-
-            try
-            {
                 Log?.Invoke("Downloading compressed files...", "info", true);
                 ProgressPictureChange?.Invoke(Resources.pecorun);
 
@@ -440,8 +425,6 @@ namespace InstallerFunctions
 
                             while (true)
                             {
-                                //await Task.Delay(TimeSpan.FromSeconds(40));
-
                                 bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length, cts.Token);
 
                                 if (bytesRead == 0)
@@ -710,12 +693,18 @@ namespace InstallerFunctions
 
         }
 
-        public async void ProcessOperation(string assetLink, bool install, bool uninstall, bool reinstall, bool launch, bool removeConfig, CheckedListBox configListBox, bool removeIgnored)
+        public async void ProcessOperation(string normalAssetLink, string compressedAssetLink, bool install, bool uninstall, bool reinstall, bool launch, bool removeConfig, CheckedListBox configListBox, bool removeIgnored)
         {
             string processName = null;
             int versioncompare = localVersion.CompareTo(latestVersion);
 
-            StringCollection configFilesSelected = new StringCollection();
+            removeSuccess = true;
+            downloadSuccess = true;
+            extractSuccess = true;
+            removeProgress = false;
+            cancelledByUser = false;
+
+        StringCollection configFilesSelected = new StringCollection();
             StringCollection configFilesUnSelected = new StringCollection();
 
             foreach (var item in configListBox.Items)
@@ -754,7 +743,7 @@ namespace InstallerFunctions
                 {
                     processName = "Reinstall";
                     Log?.Invoke("Reinstalling translation patch...", "info", true);
-                    await DownloadPatchFiles(assetLink);
+                    await DownloadPatchFiles(normalAssetLink, compressedAssetLink);
                     await RemovePatchFiles(uninstall: uninstall, removeConfig: removeConfig, configList: configFilesSelected, removeIgnored: removeIgnored);
                     await ExtractPatchFiles();
                     return;
@@ -767,7 +756,7 @@ namespace InstallerFunctions
                     {
                         processName = "Update";
                         Log?.Invoke("Updating translation patch...", "info", true);
-                        await DownloadPatchFiles(assetLink);
+                        await DownloadPatchFiles(normalAssetLink, compressedAssetLink);
                         await RemovePatchFiles(uninstall: uninstall, removeConfig: removeConfig, configList: configFilesSelected, removeIgnored: removeIgnored);
                         await ExtractPatchFiles();
                         return;
@@ -775,7 +764,7 @@ namespace InstallerFunctions
 
                     processName = "Install";
                     Log?.Invoke("Downloading and installing translation patch...", "info", true);
-                    await DownloadPatchFiles(assetLink);
+                    await DownloadPatchFiles(normalAssetLink, compressedAssetLink);
                     await ExtractPatchFiles();
                     return;
                 }
@@ -790,26 +779,33 @@ namespace InstallerFunctions
             {
                 bool processSuccess = removeSuccess && downloadSuccess && extractSuccess;
 
-                if (processName != null) 
+                if (processName != null)
                 {
-                    if (!processSuccess) Log?.Invoke($"{processName} failed!","error", false); 
-                    else Log?.Invoke($"{processName} complete!", "success", true);
+                    if (!processSuccess)
+                    {
+                        Log?.Invoke($"{processName} failed!", "error", false);
+                        ProcessError?.Invoke();
+                    }
+                    else
+                    {
+                        Log?.Invoke($"{processName} complete!", "success", true);
+                        ProcessFinish?.Invoke();
+                    }
                 }
-                ProcessError?.Invoke();
 
                 if (launch && !cancelledByUser)
                 {
                     bool result = false;
                     switch (Settings.Default.selectedLauncher)
                     {
-                            case 0:
-                                result = StartDMMGamePlayer();
-                                break;
-                            case 1:                
-                                result = StartDMMFastLauncher();
-                                break;
-                            default:
-                                break;
+                        case 0:
+                            result = StartDMMGamePlayer();
+                            break;
+                        case 1:
+                            result = StartDMMFastLauncher();
+                            break;
+                        default:
+                            break;
                     }
 
                     if (result)
@@ -828,7 +824,7 @@ namespace InstallerFunctions
             {
                 ProcessStart?.Invoke();
 
-                await DownloadPatchFiles(assetLink);
+                await DownloadPatchFiles(normalAssetLink, compressedAssetLink);
                 if (!install) await RemovePatchFiles(uninstall: false, removeConfig: false, configList: Settings.Default.configFiles, removeIgnored: false);
                 await ExtractPatchFiles();
                 return;
